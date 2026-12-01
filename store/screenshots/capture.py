@@ -36,19 +36,29 @@ def shot(name):
 def nodes():
     sh("uiautomator dump /sdcard/ui.xml")
     xml = adb("exec-out", "cat", "/sdcard/ui.xml", capture=True)
-    return ET.fromstring(xml).iter("node")
+    return list(ET.fromstring(xml).iter("node"))
 
 
-def tap(text=None, desc=None, timeout=15):
+def tap(text=None, desc=None, timeout=40):
+    # uiautomator dump는 화면이 바쁘면 가끔 실패하므로 실패해도 다시 시도한다
     end = time.time() + timeout
+    last = []
     while time.time() < end:
-        for n in nodes():
+        try:
+            last = nodes()
+        except Exception as e:
+            print("dump retry:", str(e)[:120])
+            time.sleep(2)
+            continue
+        for n in last:
             if (text and n.get("text") == text) or (desc and n.get("content-desc") == desc):
                 x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
                 sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
                 time.sleep(1.5)
                 return
-        time.sleep(1)
+        time.sleep(2)
+    shot(f"fail-{text or desc}.png")
+    print("visible:", [(n.get("text"), n.get("content-desc")) for n in last if n.get("text") or n.get("content-desc")])
     raise SystemExit(f"not found: text={text} desc={desc}")
 
 
