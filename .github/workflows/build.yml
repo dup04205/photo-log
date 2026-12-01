@@ -79,6 +79,25 @@ jobs:
           cp app/build/outputs/bundle/release/app-release.aab PHOTO-LOG.aab
           rm -f app/release.keystore
 
+      # Google Play는 'CN=Android Debug' 인증서를 받지 않으므로, AAB는 Play용 업로드 키로 다시 서명한다.
+      # (APK는 휴대폰에 직접 설치하는 용도라 기존 키 그대로 둔다.) 업로드 키가 없으면 이 단계를 건너뛴다.
+      - name: Re-sign AAB with Play upload key
+        env:
+          UPLOAD_KEYSTORE_B64: ${{ secrets.UPLOAD_KEYSTORE_B64 }}
+          UPLOAD_PASSWORD: ${{ secrets.UPLOAD_PASSWORD }}
+        run: |
+          if [ -z "$UPLOAD_KEYSTORE_B64" ] || [ -z "$UPLOAD_PASSWORD" ]; then
+            echo "::warning::UPLOAD_KEYSTORE_B64 / UPLOAD_PASSWORD secret이 없어 AAB를 업로드 키로 서명하지 않았습니다. 이 AAB는 Play Console에 올릴 수 없습니다."
+            exit 0
+          fi
+          PW=$(printf '%s' "$UPLOAD_PASSWORD" | tr -d ' \r\n\t')
+          echo "::add-mask::$PW"
+          printf '%s' "$UPLOAD_KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > upload.keystore
+          zip -q -d PHOTO-LOG.aab 'META-INF/*'
+          jarsigner -keystore upload.keystore -storepass "$PW" -sigalg SHA256withRSA -digestalg SHA-256 PHOTO-LOG.aab upload
+          rm -f upload.keystore
+          jarsigner -verify PHOTO-LOG.aab | tail -1
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: photo-log-apk

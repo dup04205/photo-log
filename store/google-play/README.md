@@ -101,5 +101,9 @@ PHOTO-LOG는 사진 한 장에 기록 몇 줄을 남기는 사진 일기장입�
 ## 5. 빌드 파일
 
 - 업로드용: `PHOTO-LOG.aab` — main에 푸시할 때마다 GitHub Actions가 만들어 `apk` 브랜치에 보관
-- 서명: 지금 서명 키가 업로드 키가 된다(Play 앱 서명 사용). 키 원본은 구글 드라이브에 보관 중
+- 서명: 기존 키(`CN=Android Debug`)는 Play가 받지 않아, AAB는 별도의 **업로드 키**(`photolog-upload.keystore`, 별칭 `upload`, CN=PHOTO-LOG Upload)로 서명한다. 앱 서명 키는 Google이 관리한다(Play 앱 서명).
+  - 키 원본은 구글 드라이브에 보관, 비밀번호는 따로 보관
+  - GitHub Secrets `UPLOAD_KEYSTORE_B64`(키 파일 base64)와 `UPLOAD_PASSWORD`가 있으면 Actions가 AAB를 업로드 키로 다시 서명한다
+  - 업로드 키 SHA-256: A9:9E:F0:17:AF:78:BD:53:4F:B2:64:65:28:F8:54:01:9C:D8:8C:FC:E2:07:0B:38:0E:26:FF:7F:83:C0:BC:00
+  - APK(직접 설치용)는 기존 키 그대로. Play에서 받은 앱과는 서명이 달라 서로 덮어 설치되지 않는다(백업 → 삭제 → 설치 → 불러오기)
 - 버전: `app/build.gradle.kts`의 versionCode를 업로드마다 1씩 올려야 한다
