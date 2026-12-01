@@ -66,7 +66,7 @@ for c in [
     "-e command enter",
     "-e command clock -e hhmm 0941",
     "-e command battery -e level 100 -e plugged false",
-    "-e command network -e wifi show -e level 4",
+    "-e command network -e wifi hide",
     "-e command network -e mobile show -e datatype none -e level 4",
     "-e command notifications -e visible false",
 ]:
