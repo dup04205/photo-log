@@ -1,64 +1,72 @@
-name: iOS Screenshots
+name: Build screenshots
 
-# iPhone 6.9형 시뮬레이터에서 App Store 스크린샷 5장을 찍어 screenshots 브랜치에 올린다.
-# Actions 탭에서 직접 실행하거나, 스크린샷 스크립트를 바꾸면 실행된다.
+# 스토어용 스크린샷을 Galaxy S25 크기 에뮬레이터에서 찍어 screenshots 브랜치에 올린다.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["ios/Screenshots/**", ".github/workflows/screenshots.yml"]
+    paths: ["store/screenshots/**", ".github/workflows/screenshots.yml"]
 
 permissions:
   contents: write
 
 jobs:
   shots:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
+      # 외부 Actions는 커밋 해시로 고정한다.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-
-      - name: Generate Xcode project
-        run: |
-          brew install xcodegen
-          cd ios && xcodegen generate
-
-      - name: Take screenshots
-        env:
-          # 사진을 바꾸고 싶을 때 고를 후보(미리보기 photos-contact-sheet.jpg)
-          CANDIDATES: "10 11 15 16 17 20 24 28 29 42 48 54 57 63 102 106 152 225 292 312 326 429 431 1011 1015 1016 1018 1019 1025 1029 1035 1036 1039 1043 1044 1047 1050 1059 1060 1062 1067 1069 1080"
-        run: |
-          chmod +x ios/Screenshots/run.sh
-          ios/Screenshots/run.sh
-
-      - name: Add captions
-        run: |
-          python3 -m venv .venv && .venv/bin/pip install -q pillow
-          # 문구용 고운바탕 전체판(SIL OFL)
-          F=ios/Screenshots/out/fonts && mkdir -p $F
-          for f in GowunBatang-Bold GowunBatang-Regular; do
-            curl -fsSL --retry 3 -o $F/$f.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/gowunbatang/$f.ttf"
-          done
-          .venv/bin/python ios/Screenshots/frame.py ios/Screenshots/out/raw ios/Screenshots/out/framed \
-            $F ios/Screenshots/out/candidates
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
-          name: app-store-screenshots
-          path: |
-            ios/Screenshots/out/raw
-            ios/Screenshots/out/framed
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
 
-      # 최신 스크린샷을 screenshots 브랜치에 보관한다(이전 것은 덮어쓴다).
-      - name: Publish to screenshots branch
+      - name: Build debug APK
         run: |
-          mkdir pub && cp -R ios/Screenshots/out/raw ios/Screenshots/out/framed pub/
-          cp ios/Screenshots/out/photos-contact-sheet.jpg pub/ 2>/dev/null || true
-          cd pub
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon -q
+          cp app/build/outputs/apk/debug/app-debug.apk store/screenshots/app-debug.apk
+
+      # 샘플 사진: Unsplash 라이선스 사진(picsum.photos)
+      - name: Download sample photos
+        working-directory: store/screenshots
+        run: |
+          mkdir -p seed
+          for id in $(python3 -c "import json;print(' '.join(str(s['photo']) for s in json.load(open('seed.json'))))"); do
+            curl -sSfL -o "seed/$id.jpg" "https://picsum.photos/id/$id/1200/1600"
+          done
+          ls -la seed
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run emulator and capture
+        uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r store/screenshots/app-debug.apk
+            cd store/screenshots && python3 capture.py ../../shots
+
+      - name: Publish to screenshots branch
+        if: always()
+        run: |
+          [ -d shots ] || exit 0
+          cd shots
           git init -q -b screenshots
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          echo "run ${{ github.run_number }} · ${{ github.sha }}" > BUILD.txt
-          git add -A
+          echo "build ${{ github.run_number }} · ${{ github.sha }}" > BUILD.txt
+          git add .
           git commit -qm "Screenshots ${{ github.run_number }}"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" screenshots
